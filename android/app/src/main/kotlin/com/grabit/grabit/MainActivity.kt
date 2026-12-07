@@ -15,7 +15,7 @@ import io.flutter.plugin.common.MethodChannel
 /**
  * Bridge between Flutter and the download engine.
  *
- * MethodChannel  "grabit/engine"   : init, getInfo, download, cancel, updateEngine
+ * MethodChannel  "grabit/engine"   : init, getInfo, download, cancel, updateEngine, autoUpdate
  * EventChannel   "grabit/progress" : progress / done / error events for downloads
  *
  * Downloads themselves run in [DownloadEngine], kept alive by [DownloadService].
@@ -53,6 +53,7 @@ class MainActivity : FlutterActivity() {
 
                 "getInfo" -> runAsync(result) {
                     DownloadEngine.ensureReady(applicationContext)
+                    DownloadEngine.awaitUpdate()
                     val url = call.argument<String>("url") ?: error("url missing")
                     val info = YoutubeDL.getInstance().getInfo(url)
                     mapOf(
@@ -83,10 +84,11 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "updateEngine" -> runAsync(result) {
-                    DownloadEngine.ensureReady(applicationContext)
-                    val status = YoutubeDL.getInstance()
-                        .updateYoutubeDL(applicationContext, YoutubeDL.UpdateChannel.STABLE)
-                    status?.name ?: "UNKNOWN"
+                    DownloadEngine.updateNow(applicationContext)
+                }
+
+                "autoUpdate" -> runAsync(result) {
+                    DownloadEngine.autoUpdateIfDue(applicationContext)
                 }
 
                 else -> result.notImplemented()

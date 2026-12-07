@@ -71,9 +71,27 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _sub = Engine.events.listen(_onEvent);
-    Engine.init().catchError((Object e) {
-      if (mounted) setState(() => _engineError = '$e');
-    });
+    _startEngine();
+  }
+
+  Future<void> _startEngine() async {
+    try {
+      await Engine.init();
+    } on PlatformException catch (e) {
+      if (mounted) setState(() => _engineError = e.message ?? '$e');
+      return;
+    }
+    // Keep yt-dlp fresh: sites break often. Failing (e.g. offline) is not worth bothering the user.
+    try {
+      final status = await Engine.autoUpdate();
+      if (status == 'DONE' && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('yt-dlp updated to the latest version')),
+        );
+      }
+    } on PlatformException {
+      // ignore
+    }
   }
 
   @override

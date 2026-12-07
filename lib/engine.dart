@@ -83,7 +83,12 @@ class Engine {
 
   static Future<void> cancel(String id) => _methods.invokeMethod('cancel', {'id': id});
 
-  /// Updates yt-dlp itself. Sites change often, so run this regularly.
+  /// Updates yt-dlp itself right now. Returns DONE or ALREADY_UP_TO_DATE.
   static Future<String> updateEngine() async =>
       (await _methods.invokeMethod<String>('updateEngine')) ?? 'UNKNOWN';
+
+  /// Updates yt-dlp at most once a day (the native side keeps the timestamp).
+  /// Returns SKIPPED, DONE or ALREADY_UP_TO_DATE; throws if the update fails (e.g. offline).
+  static Future<String> autoUpdate() async =>
+      (await _methods.invokeMethod<String>('autoUpdate')) ?? 'UNKNOWN';
 }

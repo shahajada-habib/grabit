@@ -15,12 +15,12 @@ file links.
 - Saves to `Downloads/Grabit` (no storage permission needed)
 - **Background downloads**: a foreground service with a progress notification keeps downloads running with
   the screen off or the app closed, and posts a notification when a file is saved
-- Built-in **yt-dlp update** button, because sites change often (the yt-dlp bundled in the app goes stale;
-  update it if YouTube returns `HTTP 403`)
+- **yt-dlp stays fresh**: the app updates yt-dlp automatically at most once a day when opened (and never
+  while a download is running). There is also a manual update button, because sites change often and the
+  yt-dlp bundled in the APK goes stale
 
 ## Not done yet
 
-- Automatic yt-dlp updates
 - Share-to-Grabit, playlists, a download queue, resume after restart, a list that survives closing the app
 - Windows desktop app
 - Only YouTube and direct links have been tested so far

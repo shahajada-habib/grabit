@@ -23,6 +23,11 @@ import java.util.concurrent.Executors
  *   {id, type: "error", message, cancelled, title}
  */
 object DownloadEngine {
+    private const val TAG = "GrabitEngine"
+    private const val PREFS = "grabit_engine"
+    private const val KEY_LAST_UPDATE = "ytdlp_last_update"
+    private const val UPDATE_INTERVAL_MS = 24L * 60 * 60 * 1000
+
     class Active(val title: String) {
         @Volatile
         var progress = 0f
@@ -61,6 +66,42 @@ object DownloadEngine {
         ready = true
     }
 
+    private val updateLock = Any()
+
+    /** Blocks while yt-dlp is being replaced, so nothing runs against a half-written binary. */
+    fun awaitUpdate() {
+        synchronized(updateLock) { }
+    }
+
+    /** Downloads the latest yt-dlp. Returns the library's status name (DONE / ALREADY_UP_TO_DATE). */
+    fun updateNow(context: Context): String = synchronized(updateLock) {
+        val app = context.applicationContext
+        ensureReady(app)
+        val status = YoutubeDL.getInstance().updateYoutubeDL(app, YoutubeDL.UpdateChannel.STABLE)
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putLong(KEY_LAST_UPDATE, System.currentTimeMillis()).apply()
+        Log.i(TAG, "yt-dlp update: $status")
+        status?.name ?: "UNKNOWN"
+    }
+
+    /**
+     * Updates yt-dlp at most once a day. Skipped while downloads are running.
+     * Returns SKIPPED, DONE or ALREADY_UP_TO_DATE. Throws if the update itself fails (e.g. offline).
+     */
+    fun autoUpdateIfDue(context: Context): String {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val last = prefs.getLong(KEY_LAST_UPDATE, 0L)
+        if (System.currentTimeMillis() - last < UPDATE_INTERVAL_MS) {
+            Log.i(TAG, "yt-dlp update skipped: checked recently")
+            return "SKIPPED"
+        }
+        if (activeCount > 0) {
+            Log.i(TAG, "yt-dlp update skipped: downloads running")
+            return "SKIPPED"
+        }
+        return updateNow(context)
+    }
+
     /** yt-dlp prints WARNING lines before the real "ERROR:" line; show the part that matters. */
     fun friendlyError(raw: String?): String {
         val text = raw?.trim().orEmpty()
@@ -92,6 +133,7 @@ object DownloadEngine {
             var terminal: Map<String, Any?>
             try {
                 ensureReady(app)
+                awaitUpdate()
                 workDir.mkdirs()
 
                 val request = YoutubeDLRequest(url)
@@ -133,7 +175,7 @@ object DownloadEngine {
                     "cancelled" to cancelled.contains(id),
                     "message" to friendlyError(e.message ?: e.toString()),
                 )
-                Log.e("GrabitEngine", "download $id failed", e)
+                Log.e(TAG, "download $id failed", e)
             } finally {
                 workDir.deleteRecursively()
             }
