@@ -29,7 +29,7 @@ file links.
 - Share-to-Grabit, playlists, a download queue
 - Resuming a half-finished download (Retry starts over)
 - Windows desktop app
-- Only YouTube and direct links have been tested so far
+- Private or login-only posts (they need cookies); only public posts have been tested
 
 ## Requirements
 
@@ -45,7 +45,12 @@ flutter test
 flutter build apk --release --split-per-abi
 ```
 
-APKs are written to `build/app/outputs/flutter-apk/`. Use the `arm64-v8a` build for most phones.
+APKs are written to `build/app/outputs/flutter-apk/`. Use the `arm64-v8a` build for most phones
+(about 55-60 MB). Always build with `--split-per-abi`: a single universal APK carries every CPU's
+copy of ffmpeg and Python and is over 150 MB.
+
+Tested on an Android 13 emulator with the release build: public YouTube, TikTok, X, Facebook and
+Instagram videos all download.
 
 How it works: the Flutter UI (`lib/`) talks to Kotlin over a platform channel
 (`android/app/src/main/kotlin/com/grabit/grabit/MainActivity.kt`), which runs yt-dlp and ffmpeg through
