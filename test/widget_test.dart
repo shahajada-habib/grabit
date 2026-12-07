@@ -11,7 +11,19 @@ void main() {
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(
       const MethodChannel('grabit/engine'),
-      (call) async => call.method == 'autoUpdate' ? 'SKIPPED' : true,
+      (call) async {
+        switch (call.method) {
+          case 'autoUpdate':
+            return 'SKIPPED';
+          case 'dataDir':
+            return ''; // no persistence in widget tests
+          case 'activeDownloads':
+          case 'takeResults':
+            return <dynamic>[];
+          default:
+            return true;
+        }
+      },
     );
     // The progress EventChannel is listened to on start-up; accept listen/cancel.
     messenger.setMockMethodCallHandler(

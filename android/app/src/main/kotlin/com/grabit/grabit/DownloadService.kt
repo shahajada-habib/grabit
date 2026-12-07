@@ -58,6 +58,7 @@ class DownloadService : Service() {
                 title = intent.getStringExtra(EXTRA_TITLE) ?: url,
                 audioOnly = intent.getBooleanExtra(EXTRA_AUDIO_ONLY, false),
                 maxHeight = intent.getIntExtra(EXTRA_MAX_HEIGHT, 1080),
+                streams = intent.getIntExtra(EXTRA_STREAMS, 1),
             )
         } else {
             stopIfIdle()
@@ -170,14 +171,24 @@ class DownloadService : Service() {
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_AUDIO_ONLY = "audioOnly"
         private const val EXTRA_MAX_HEIGHT = "maxHeight"
+        private const val EXTRA_STREAMS = "streams"
 
-        fun start(context: Context, id: String, url: String, title: String, audioOnly: Boolean, maxHeight: Int) {
+        fun start(
+            context: Context,
+            id: String,
+            url: String,
+            title: String,
+            audioOnly: Boolean,
+            maxHeight: Int,
+            streams: Int,
+        ) {
             val intent = Intent(context, DownloadService::class.java)
                 .putExtra(EXTRA_ID, id)
                 .putExtra(EXTRA_URL, url)
                 .putExtra(EXTRA_TITLE, title)
                 .putExtra(EXTRA_AUDIO_ONLY, audioOnly)
                 .putExtra(EXTRA_MAX_HEIGHT, maxHeight)
+                .putExtra(EXTRA_STREAMS, streams)
             context.startForegroundService(intent)
         }
     }

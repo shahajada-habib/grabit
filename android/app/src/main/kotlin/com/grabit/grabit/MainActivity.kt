@@ -15,7 +15,8 @@ import io.flutter.plugin.common.MethodChannel
 /**
  * Bridge between Flutter and the download engine.
  *
- * MethodChannel  "grabit/engine"   : init, getInfo, download, cancel, updateEngine, autoUpdate
+ * MethodChannel  "grabit/engine"   : init, getInfo, download, cancel, updateEngine, autoUpdate,
+ *                                    dataDir, activeDownloads, takeResults
  * EventChannel   "grabit/progress" : progress / done / error events for downloads
  *
  * Downloads themselves run in [DownloadEngine], kept alive by [DownloadService].
@@ -61,8 +62,16 @@ class MainActivity : FlutterActivity() {
                         "uploader" to info.uploader,
                         "thumbnail" to info.thumbnail,
                         "duration" to info.duration,
+                        // 2 when video and audio come as separate streams that get merged
+                        "streams" to (info.requestedFormats?.size ?: 1).coerceIn(1, 2),
                     )
                 }
+
+                "dataDir" -> result.success(filesDir.absolutePath)
+
+                "activeDownloads" -> result.success(DownloadEngine.activeDownloads())
+
+                "takeResults" -> runAsync(result) { DownloadEngine.takeResults(applicationContext) }
 
                 "download" -> {
                     askForNotificationPermission()
@@ -74,6 +83,7 @@ class MainActivity : FlutterActivity() {
                         title = call.argument<String>("title") ?: url,
                         audioOnly = call.argument<Boolean>("audioOnly") ?: false,
                         maxHeight = call.argument<Int>("maxHeight") ?: 1080,
+                        streams = call.argument<Int>("streams") ?: 1,
                     )
                     result.success(true)
                 }

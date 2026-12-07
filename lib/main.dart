@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'engine.dart';
+import 'tasks.dart';
 
 void main() {
   runApp(const GrabitApp());
@@ -33,23 +34,6 @@ class GrabitApp extends StatelessWidget {
   }
 }
 
-enum TaskStatus { fetching, downloading, done, failed, cancelled }
-
-class DownloadTask {
-  DownloadTask({required this.id, required this.url, required this.audioOnly});
-
-  final String id;
-  final String url;
-  final bool audioOnly;
-  String title = '';
-  String? thumbnail;
-  double progress = 0;
-  int? eta;
-  String? file;
-  String? error;
-  TaskStatus status = TaskStatus.fetching;
-}
-
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
@@ -65,6 +49,7 @@ class _HomePageState extends State<HomePage> {
   bool _audioOnly = false;
   int _maxHeight = 1080;
   String? _engineError;
+  TaskStore? _store;
   var _counter = 0;
 
   @override
@@ -74,7 +59,34 @@ class _HomePageState extends State<HomePage> {
     _startEngine();
   }
 
+  /// Restores the saved list, reconciles it with what the native side did while the UI was
+  /// closed, then starts the engine and the daily yt-dlp update.
+  Future<void> _restoreTasks() async {
+    try {
+      final dir = await Engine.dataDir();
+      if (dir.isEmpty) return;
+      final store = TaskStore(dir);
+      final saved = await store.load();
+      final active = await Engine.activeDownloads();
+      final results = await Engine.takeResults();
+      reconcileTasks(saved, active: active, results: results);
+      if (!mounted) return;
+      setState(() {
+        _store = store;
+        _tasks
+          ..clear()
+          ..addAll(saved);
+      });
+      _save();
+    } on PlatformException {
+      // no persistence available: the list just lives in memory
+    }
+  }
+
+  void _save() => _store?.save(_tasks);
+
   Future<void> _startEngine() async {
+    await _restoreTasks();
     try {
       await Engine.init();
     } on PlatformException catch (e) {
@@ -105,23 +117,8 @@ class _HomePageState extends State<HomePage> {
     final i = _tasks.indexWhere((t) => t.id == e.id);
     if (i < 0) return;
     final t = _tasks[i];
-    setState(() {
-      switch (e.type) {
-        case 'progress':
-          t.status = TaskStatus.downloading;
-          t.progress = (e.progress ?? t.progress).clamp(0, 100).toDouble();
-          t.eta = e.eta;
-        case 'done':
-          t.status = TaskStatus.done;
-          t.progress = 100;
-          t.file = e.file;
-        case 'error':
-          if (t.status != TaskStatus.cancelled) {
-            t.status = TaskStatus.failed;
-            t.error = e.message;
-          }
-      }
-    });
+    setState(() => applyEvent(t, e));
+    if (e.type != 'progress') _save();
   }
 
   Future<void> _paste() async {
@@ -142,39 +139,61 @@ class _HomePageState extends State<HomePage> {
     }
     FocusScope.of(context).unfocus();
     _link.clear();
+    await _begin(url, audioOnly: _audioOnly, maxHeight: _maxHeight);
+  }
 
+  Future<void> _begin(String url, {required bool audioOnly, required int maxHeight}) async {
     final task = DownloadTask(
       id: 'dl${DateTime.now().millisecondsSinceEpoch}_${_counter++}',
       url: url,
-      audioOnly: _audioOnly,
+      audioOnly: audioOnly,
+      maxHeight: maxHeight,
     )..title = url;
     setState(() => _tasks.insert(0, task));
+    _save();
 
     try {
       final info = await Engine.getInfo(url);
+      if (task.status == TaskStatus.cancelled) return;
       setState(() {
         task.title = info.title;
         task.thumbnail = info.thumbnail;
+        task.streams = info.streams;
         task.status = TaskStatus.downloading;
       });
+      _save();
       await Engine.download(
         id: task.id,
         url: url,
         title: task.title,
         audioOnly: task.audioOnly,
-        maxHeight: _maxHeight,
+        maxHeight: task.maxHeight,
+        streams: task.streams,
       );
     } on PlatformException catch (e) {
       setState(() {
         task.status = TaskStatus.failed;
         task.error = e.message;
       });
+      _save();
     }
   }
 
   Future<void> _cancel(DownloadTask t) async {
     setState(() => t.status = TaskStatus.cancelled);
+    _save();
     await Engine.cancel(t.id);
+  }
+
+  /// Starts the same download again and replaces the failed/cancelled entry.
+  Future<void> _retry(DownloadTask t) async {
+    setState(() => _tasks.remove(t));
+    await _begin(t.url, audioOnly: t.audioOnly, maxHeight: t.maxHeight);
+  }
+
+  void _clearFinished() {
+    setState(() => _tasks.removeWhere((t) => !t.isActive));
+    _save();
   }
 
   Future<void> _updateEngine() async {
@@ -202,6 +221,11 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(
         title: const Text('Grabit'),
         actions: [
+          IconButton(
+            tooltip: 'Clear finished',
+            icon: const Icon(Icons.delete_sweep),
+            onPressed: _tasks.any((t) => !t.isActive) ? _clearFinished : null,
+          ),
           IconButton(
             tooltip: 'Update yt-dlp',
             icon: const Icon(Icons.system_update_alt),
@@ -289,7 +313,11 @@ class _HomePageState extends State<HomePage> {
                   )
                 : ListView.builder(
                     itemCount: _tasks.length,
-                    itemBuilder: (_, i) => _TaskTile(task: _tasks[i], onCancel: _cancel),
+                    itemBuilder: (_, i) => _TaskTile(
+                      task: _tasks[i],
+                      onCancel: _cancel,
+                      onRetry: _retry,
+                    ),
                   ),
           ),
         ],
@@ -299,15 +327,17 @@ class _HomePageState extends State<HomePage> {
 }
 
 class _TaskTile extends StatelessWidget {
-  const _TaskTile({required this.task, required this.onCancel});
+  const _TaskTile({required this.task, required this.onCancel, required this.onRetry});
 
   final DownloadTask task;
   final void Function(DownloadTask) onCancel;
+  final void Function(DownloadTask) onRetry;
 
   @override
   Widget build(BuildContext context) {
     final t = task;
-    final active = t.status == TaskStatus.fetching || t.status == TaskStatus.downloading;
+    final active = t.isActive;
+    final canRetry = t.status == TaskStatus.failed || t.status == TaskStatus.cancelled;
 
     String subtitle;
     switch (t.status) {
@@ -377,6 +407,12 @@ class _TaskTile extends StatelessWidget {
                 tooltip: 'Cancel',
                 icon: const Icon(Icons.close),
                 onPressed: () => onCancel(t),
+              ),
+            if (canRetry)
+              IconButton(
+                tooltip: 'Retry',
+                icon: const Icon(Icons.refresh),
+                onPressed: () => onRetry(t),
               ),
           ],
         ),

@@ -5,6 +5,8 @@ import android.content.Context
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -27,6 +29,32 @@ object DownloadEngine {
     private const val PREFS = "grabit_engine"
     private const val KEY_LAST_UPDATE = "ytdlp_last_update"
     private const val UPDATE_INTERVAL_MS = 24L * 60 * 60 * 1000
+    private const val KEY_RESULTS = "results"
+    private const val MAX_RESULTS = 50
+    private val resultsLock = Any()
+
+    /**
+     * yt-dlp reports 0..100% per stream. Video and audio are usually fetched as two
+     * streams, so progress would jump back to ~0 when the second one starts. This maps
+     * the streams onto one rising 0..100% bar (the big video stream gets most of it).
+     */
+    class ProgressTracker(streams: Int) {
+        private val weights = if (streams >= 2) doubleArrayOf(0.9, 0.1) else doubleArrayOf(1.0)
+        private var index = 0
+        private var last = -1f
+        private var overall = 0f
+
+        /** Returns the new overall percent, or null when there is nothing to show yet. */
+        fun update(percent: Float): Float? {
+            if (percent < 0f) return null // library reports -1 before the first real value
+            if (last >= 0f && percent < last - 30f && index < weights.size - 1) index++
+            last = percent
+            val before = weights.take(index).sum()
+            val value = ((before + weights[index] * percent / 100.0) * 100.0).toFloat()
+            overall = maxOf(overall, value.coerceIn(0f, 100f))
+            return overall
+        }
+    }
 
     class Active(val title: String) {
         @Volatile
@@ -125,9 +153,11 @@ object DownloadEngine {
         title: String,
         audioOnly: Boolean,
         maxHeight: Int,
+        streams: Int,
     ) {
         val app = context.applicationContext
         active[id] = Active(title)
+        val tracker = ProgressTracker(if (audioOnly) 1 else streams)
         worker.execute {
             val workDir = File(app.getExternalFilesDir(null), "work/$id")
             var terminal: Map<String, Any?>
@@ -152,8 +182,11 @@ object DownloadEngine {
                 }
 
                 YoutubeDL.getInstance().execute(request, id) { progress, eta, _ ->
-                    active[id]?.progress = progress
-                    emit(mapOf("id" to id, "type" to "progress", "progress" to progress.toDouble(), "eta" to eta))
+                    val overall = tracker.update(progress)
+                    if (overall != null) {
+                        active[id]?.progress = overall
+                        emit(mapOf("id" to id, "type" to "progress", "progress" to overall.toDouble(), "eta" to eta))
+                    }
                 }
 
                 val produced = workDir.listFiles()
@@ -182,7 +215,39 @@ object DownloadEngine {
             // Remove first, so listeners that check activeCount see the final state.
             active.remove(id)
             cancelled.remove(id)
+            // Remember the result: the UI may be gone, and picks it up on next start.
+            storeResult(app, terminal)
             emit(terminal)
+        }
+    }
+
+    /** Ids and overall progress of downloads that are running right now. */
+    fun activeDownloads(): List<Map<String, Any?>> =
+        active.map { (id, a) -> mapOf("id" to id, "progress" to a.progress.toDouble()) }
+
+    private fun storeResult(context: Context, event: Map<String, Any?>) {
+        synchronized(resultsLock) {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val list = JSONArray(prefs.getString(KEY_RESULTS, "[]"))
+            val obj = JSONObject()
+            for ((k, v) in event) if (v != null) obj.put(k, v)
+            list.put(obj)
+            // keep only the newest results
+            val start = (list.length() - MAX_RESULTS).coerceAtLeast(0)
+            val trimmed = JSONArray()
+            for (i in start until list.length()) trimmed.put(list.get(i))
+            prefs.edit().putString(KEY_RESULTS, trimmed.toString()).apply()
+        }
+    }
+
+    /** Returns the finished/failed results recorded since the last call, and forgets them. */
+    fun takeResults(context: Context): List<Map<String, Any?>> = synchronized(resultsLock) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val list = JSONArray(prefs.getString(KEY_RESULTS, "[]"))
+        prefs.edit().remove(KEY_RESULTS).apply()
+        (0 until list.length()).map { i ->
+            val o = list.getJSONObject(i)
+            o.keys().asSequence().associateWith { k -> o.get(k) }
         }
     }
 

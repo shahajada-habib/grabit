@@ -19,9 +19,15 @@ file links.
   while a download is running). There is also a manual update button, because sites change often and the
   yt-dlp bundled in the APK goes stale
 
+- **Your list is kept**: the download list survives closing the app. Downloads that finished while the app
+  was closed show up as done, and ones killed midway show as interrupted with a **Retry** button
+- One smooth progress bar even when video and audio are fetched as two streams
+- **Clear finished** removes done, failed and cancelled entries
+
 ## Not done yet
 
-- Share-to-Grabit, playlists, a download queue, resume after restart, a list that survives closing the app
+- Share-to-Grabit, playlists, a download queue
+- Resuming a half-finished download (Retry starts over)
 - Windows desktop app
 - Only YouTube and direct links have been tested so far
 

@@ -4,22 +4,32 @@ import 'package:flutter/services.dart';
 
 /// Basic info about a link, as reported by yt-dlp.
 class LinkInfo {
-  LinkInfo({required this.title, this.uploader, this.thumbnail, this.duration});
+  LinkInfo({
+    required this.title,
+    this.uploader,
+    this.thumbnail,
+    this.duration,
+    this.streams = 1,
+  });
 
   final String title;
   final String? uploader;
   final String? thumbnail;
   final int? duration; // seconds
 
+  /// 2 when video and audio are separate streams that get merged, else 1.
+  final int streams;
+
   factory LinkInfo.fromMap(Map<dynamic, dynamic> m) => LinkInfo(
         title: (m['title'] as String?) ?? 'Untitled',
         uploader: m['uploader'] as String?,
         thumbnail: m['thumbnail'] as String?,
         duration: (m['duration'] as num?)?.toInt(),
+        streams: (m['streams'] as num?)?.toInt() ?? 1,
       );
 }
 
-/// Event sent by the native side while a download runs.
+/// Event sent by the native side while a download runs (or recorded when it ended).
 class DownloadEvent {
   DownloadEvent({
     required this.id,
@@ -28,6 +38,7 @@ class DownloadEvent {
     this.eta,
     this.file,
     this.message,
+    this.cancelled = false,
   });
 
   final String id;
@@ -36,6 +47,7 @@ class DownloadEvent {
   final int? eta; // seconds
   final String? file;
   final String? message;
+  final bool cancelled;
 
   factory DownloadEvent.fromMap(Map<dynamic, dynamic> m) => DownloadEvent(
         id: m['id'] as String,
@@ -44,6 +56,7 @@ class DownloadEvent {
         eta: (m['eta'] as num?)?.toInt(),
         file: m['file'] as String?,
         message: m['message'] as String?,
+        cancelled: m['cancelled'] == true,
       );
 }
 
@@ -61,6 +74,10 @@ class Engine {
 
   static Future<void> init() => _methods.invokeMethod('init');
 
+  /// App-private folder where the task list is stored. Empty when unavailable.
+  static Future<String> dataDir() async =>
+      (await _methods.invokeMethod<String>('dataDir')) ?? '';
+
   static Future<LinkInfo> getInfo(String url) async {
     final m = await _methods.invokeMapMethod<dynamic, dynamic>('getInfo', {'url': url});
     return LinkInfo.fromMap(m!);
@@ -72,6 +89,7 @@ class Engine {
     required String title,
     required bool audioOnly,
     required int maxHeight,
+    required int streams,
   }) =>
       _methods.invokeMethod('download', {
         'id': id,
@@ -79,9 +97,25 @@ class Engine {
         'title': title,
         'audioOnly': audioOnly,
         'maxHeight': maxHeight,
+        'streams': streams,
       });
 
   static Future<void> cancel(String id) => _methods.invokeMethod('cancel', {'id': id});
+
+  /// Downloads that are running right now (they keep going while the UI is closed): id -> percent.
+  static Future<Map<String, double>> activeDownloads() async {
+    final list = await _methods.invokeListMethod<dynamic>('activeDownloads') ?? const [];
+    return {
+      for (final e in list)
+        (e as Map<dynamic, dynamic>)['id'] as String: ((e['progress'] as num?) ?? 0).toDouble(),
+    };
+  }
+
+  /// Results of downloads that ended since the last call (also while the UI was closed).
+  static Future<List<DownloadEvent>> takeResults() async {
+    final list = await _methods.invokeListMethod<dynamic>('takeResults') ?? const [];
+    return [for (final e in list) DownloadEvent.fromMap(e as Map<dynamic, dynamic>)];
+  }
 
   /// Updates yt-dlp itself right now. Returns DONE or ALREADY_UP_TO_DATE.
   static Future<String> updateEngine() async =>
