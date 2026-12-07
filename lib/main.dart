@@ -142,6 +142,7 @@ class _HomePageState extends State<HomePage> {
       await Engine.download(
         id: task.id,
         url: url,
+        title: task.title,
         audioOnly: task.audioOnly,
         maxHeight: _maxHeight,
       );
@@ -338,7 +339,7 @@ class _TaskTile extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     subtitle,
-                    maxLines: 2,
+                    maxLines: 5,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall,
                   ),

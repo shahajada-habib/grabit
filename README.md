@@ -13,12 +13,15 @@ file links.
 - Paste a link and download as **Video** (480p up to 4K, merged to MP4) or **MP3**
 - Progress, ETA and cancel for every download
 - Saves to `Downloads/Grabit` (no storage permission needed)
-- Built-in **yt-dlp update** button, because sites change often
+- **Background downloads**: a foreground service with a progress notification keeps downloads running with
+  the screen off or the app closed, and posts a notification when a file is saved
+- Built-in **yt-dlp update** button, because sites change often (the yt-dlp bundled in the app goes stale;
+  update it if YouTube returns `HTTP 403`)
 
 ## Not done yet
 
-- Background downloads (a foreground service is needed, so downloads stop when the app is closed)
-- Share-to-Grabit, playlists, a download queue, resume after restart
+- Automatic yt-dlp updates
+- Share-to-Grabit, playlists, a download queue, resume after restart, a list that survives closing the app
 - Windows desktop app
 - Only YouTube and direct links have been tested so far
 

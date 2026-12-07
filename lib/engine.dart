@@ -69,12 +69,14 @@ class Engine {
   static Future<void> download({
     required String id,
     required String url,
+    required String title,
     required bool audioOnly,
     required int maxHeight,
   }) =>
       _methods.invokeMethod('download', {
         'id': id,
         'url': url,
+        'title': title,
         'audioOnly': audioOnly,
         'maxHeight': maxHeight,
       });
